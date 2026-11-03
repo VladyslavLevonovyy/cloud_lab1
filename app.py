@@ -58,6 +58,26 @@ def get_clients():
         connection.close()
 
 
+@app.route("/clients/<int:client_id>", methods=["GET"])
+def get_client(client_id):
+    connection = get_connection()
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, name, age FROM clients WHERE id = %s",
+                (client_id,)
+            )
+            client = cursor.fetchone()
+
+        if client is None:
+            return jsonify({"error": "Client not found"}), 404
+
+        return jsonify(client)
+    finally:
+        connection.close()
+
+
 @app.route("/clients", methods=["POST"])
 def add_client():
     data = request.get_json(silent=True)
