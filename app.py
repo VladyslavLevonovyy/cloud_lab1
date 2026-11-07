@@ -1,10 +1,28 @@
 
 import os
+import time
 import pymysql
+from threading import Lock
 from flask import Flask, jsonify, request
 from waitress import serve
 
 app = Flask(__name__)
+
+clients_cache = {
+    "data": None,
+    "expires_at": 0
+}
+
+CACHE_TTL = 30
+CACHE_ENABLED = os.environ.get("CACHE_ENABLED", "true").lower() == "true"
+
+cache_stats = {
+    "hits": 0,
+    "misses": 0,
+    "db_queries": 0
+}
+
+stats_lock = Lock()
 
 
 def get_connection():
@@ -46,6 +64,22 @@ def health():
 
 @app.route("/clients", methods=["GET"])
 def get_clients():
+    current_time = time.time()
+
+    if CACHE_ENABLED:
+        if (
+            clients_cache["data"] is not None
+            and current_time < clients_cache["expires_at"]
+        ):
+            with stats_lock:
+                cache_stats["hits"] += 1
+
+            return jsonify(clients_cache["data"])
+
+    with stats_lock:
+        cache_stats["misses"] += 1
+        cache_stats["db_queries"] += 1
+
     connection = get_connection()
 
     try:
@@ -53,9 +87,37 @@ def get_clients():
             cursor.execute("SELECT id, name, age FROM clients")
             clients = cursor.fetchall()
 
+        if CACHE_ENABLED:
+            clients_cache["data"] = clients
+            clients_cache["expires_at"] = time.time() + CACHE_TTL
+
         return jsonify(clients)
     finally:
         connection.close()
+
+
+@app.route("/cache-stats", methods=["GET"])
+def get_cache_stats():
+    with stats_lock:
+        hits = cache_stats["hits"]
+        misses = cache_stats["misses"]
+        db_queries = cache_stats["db_queries"]
+
+    total_requests = hits + misses
+
+    if total_requests > 0:
+        hit_rate = round(hits / total_requests * 100, 2)
+    else:
+        hit_rate = 0
+
+    return jsonify({
+        "cache_enabled": CACHE_ENABLED,
+        "cache_ttl_seconds": CACHE_TTL,
+        "cache_hits": hits,
+        "cache_misses": misses,
+        "hit_rate_percent": hit_rate,
+        "database_queries": db_queries
+    })
 
 
 @app.route("/clients/<int:client_id>", methods=["GET"])
@@ -97,6 +159,9 @@ def add_client():
             client_id = cursor.lastrowid
 
         connection.commit()
+
+        clients_cache["data"] = None
+        clients_cache["expires_at"] = 0
 
         return jsonify({
             "id": client_id,
