@@ -18,3 +18,9 @@ __pycache__/
 *.pem
 *accessKeys*.csv
 *access_keys*.csv
+# Lambda build artifacts
+**/package/
+**/package_build/
+**/pymysql/
+*-old.zip
+*-new.zip
