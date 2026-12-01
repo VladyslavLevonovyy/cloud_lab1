@@ -64,17 +64,111 @@ lab3/
     └── ...
 ```
 
+## Розгортання в AWS
+
+Для створення інфраструктури використовується Terraform. Перед розгортанням потрібно мати встановлені AWS CLI та Terraform, налаштований доступ до AWS і підготовлені ZIP-архіви Lambda-функцій.
+
+### 1. Підготовка ZIP-архівів Lambda
+
+Terraform використовує такі архіви:
+
+| Функція | Архів |
+|---|---|
+| Authorizer | `functions/authorizer/authorizer.zip` |
+| Receiver | `functions/receiver/receiver.zip` |
+| Processor | `functions/processor/processor.zip` |
+| History | `functions/history/history.zip` |
+
+Для Authorizer та Receiver достатньо коду функції. Для Processor та History потрібно додатково включити бібліотеку PyMySQL.
+
+Приклад підготовки архіву Processor у PowerShell:
+
+```powershell
+cd .\functions\processor
+
+New-Item -ItemType Directory -Force package_build
+
+Copy-Item .\lambda_function.py .\package_build\
+
+python -m pip install -r .\requirements.txt -t .\package_build\
+
+Compress-Archive -Path .\package_build\* -DestinationPath .\processor.zip -Force
+```
+
+Для History виконується аналогічна операція в папці `functions/history`, але з використанням її власного `requirements.txt` та створенням `history.zip`.
+
+Для Authorizer та Receiver архіви створюються з відповідних файлів `lambda_function.py` без додаткових Python-залежностей.
+
+Після пакування потрібно повернутися до кореневої папки `lab3` і перевірити наявність чотирьох ZIP-файлів.
+
+### 2. Налаштування API-ключа
+
+У Terraform використовується змінна `api_key`, яка позначена як `sensitive`.
+
+Перейти до папки Terraform:
+
+```powershell
+cd .\terraform
+```
+
+Ініціалізувати Terraform:
+
+```powershell
+terraform init
+```
+
+Перевірити конфігурацію:
+
+```powershell
+terraform validate
+```
+
+Створити план розгортання:
+
+```powershell
+terraform plan -var="api_key=YOUR_API_KEY"
+```
+
+Замість `YOUR_API_KEY` потрібно вказати власний ключ доступу. Реальний ключ не потрібно записувати в README, GitHub або інші публічні файли.
+
+### 3. Створення інфраструктури
+
+Після перевірки плану можна створити ресурси AWS:
+
+```powershell
+terraform apply -var="api_key=YOUR_API_KEY"
+```
+
+Terraform створює необхідні ресурси та налаштовує взаємодію між ними.
+
+У цій роботі використовується наявна база даних RDS з попередньої лабораторної роботи, щоб не створювати додаткову платну базу даних.
+
+### 4. Перевірка API
+
+Після розгортання використовується endpoint:
+
+```text
+https://rhghntp5g3.execute-api.eu-north-1.amazonaws.com/sensors
+```
+
+Надсилання тестового вимірювання виконується POST-запитом із заголовками `Content-Type` та `x-api-key`.
+
+Приклад запиту наведено в `docs/INGEST.md`.
+
+У разі успішного приймання API повертає статус `202 Accepted`.
+
 ## Запуск емулятора
 
 Для запуску емулятора необхідно перейти до папки `emulator` та створити файл конфігурації:
 
 ```powershell
+cd ..\emulator
 Copy-Item .env.example .env
 ```
 
 У файлі `.env` потрібно вказати адресу API, ключ доступу та інтервал між вимірюваннями.
 
-Після встановлення залежностей емулятор запускається командою:
+Після встановлення залежностей емулятор запускається командами:
 
 ```powershell
 pip install -r requirements.txt
@@ -94,6 +188,7 @@ GET /sensors/{sensor_id}/history
 ```
 
 Підтримуються параметри:
+
 - `source` — джерело даних (`mysql` або `dynamodb`).
 - `from` — початок часового проміжку.
 - `to` — кінець часового проміжку.
